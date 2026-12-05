@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Set up the environment (CPU) and download the models.
+# Set up the environment and download the models.
+#   ./setup.sh         CPU-only PyTorch (smaller download)
+#   ./setup.sh --gpu   PyTorch with CUDA, for an NVIDIA card (needs a recent NVIDIA driver)
 set -euo pipefail
 cd "$(dirname "$0")"
 VENV="${VENV:-$HOME/.venvs/photorepair}"
 uv venv "$VENV" --python 3.12 -q --allow-existing
-VIRTUAL_ENV="$VENV" uv pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+if [ "${1:-}" = "--gpu" ]; then
+    # the default PyPI build of torch for Linux includes CUDA; --reinstall replaces a CPU build if one is there
+    VIRTUAL_ENV="$VENV" uv pip install -q --reinstall-package torch torch
+    "$VENV/bin/python" -c "import torch; print('CUDA available:', torch.cuda.is_available(), '-', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'check the NVIDIA driver (nvidia-smi)')"
+else
+    VIRTUAL_ENV="$VENV" uv pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+fi
 VIRTUAL_ENV="$VENV" uv pip install -q -r requirements.txt
 mkdir -p models
 dl() { [ -s "models/$(basename "$1")" ] || curl -fL --progress-bar -o "models/$(basename "$1")" "$1"; }

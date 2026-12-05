@@ -14,6 +14,34 @@ MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
 
 
+_device = torch.device("cpu")
+
+
+def set_device(name: str) -> torch.device:
+    """Where the networks run: "auto" (CUDA if available, else CPU), "cpu", "cuda", "cuda:1"...
+    Call before the first model is loaded: loaded models stay on the device they were moved to."""
+    global _device
+    if name == "auto":
+        name = "cuda" if torch.cuda.is_available() else "cpu"
+    if name.startswith("cuda") and not torch.cuda.is_available():
+        raise RuntimeError(f"--device {name}: PyTorch sees no CUDA GPU "
+                           f"(torch {torch.__version__}; for a GPU build run ./setup.sh --gpu)")
+    _device = torch.device(name)
+    return _device
+
+
+def device() -> torch.device:
+    return _device
+
+
+def device_info() -> str:
+    """Human-readable device name for the log and the progress screen."""
+    if _device.type == "cuda":
+        p = torch.cuda.get_device_properties(_device)
+        return f"{_device} ({p.name}, {p.total_memory / 1024 ** 3:.0f} GB)"
+    return str(_device)
+
+
 def model_path(name: str) -> Path:
     p = MODELS_DIR / name
     if not p.exists():
@@ -66,7 +94,7 @@ def to_luma(rgb: np.ndarray) -> np.ndarray:
 
 
 def to_tensor(rgb: np.ndarray) -> torch.Tensor:
-    return torch.from_numpy(np.ascontiguousarray(rgb.transpose(2, 0, 1)))[None]
+    return torch.from_numpy(np.ascontiguousarray(rgb.transpose(2, 0, 1)))[None].to(_device)
 
 
 def from_tensor(t: torch.Tensor) -> np.ndarray:

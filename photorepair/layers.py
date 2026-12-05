@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from . import progress
-from .common import from_tensor, model_path, run_tiled, to_tensor
+from .common import device, from_tensor, model_path, run_tiled, to_tensor
 
 
 # ---------------------------------------------------------------- 2. LaMa
@@ -17,7 +17,7 @@ from .common import from_tensor, model_path, run_tiled, to_tensor
 def _lama():
     m = torch.jit.load(str(model_path("big-lama.pt")), map_location="cpu")
     m.eval()
-    return m
+    return m.to(device())
 
 
 def inpaint(rgb: np.ndarray, mask: np.ndarray, tile: int = 1280, overlap: int = 128,
@@ -71,7 +71,7 @@ def _inpaint_one(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
     img = np.pad(rgb, ((0, ph), (0, pw), (0, 0)), mode="reflect")
     m = np.pad(mask.astype(np.float32), ((0, ph), (0, pw)), mode="reflect")
     with torch.inference_mode():
-        out = _lama()(to_tensor(img), torch.from_numpy(m)[None, None])
+        out = _lama()(to_tensor(img), torch.from_numpy(m)[None, None].to(device()))
     out = from_tensor(out)[:h, :w]
     alpha = mask.astype(np.float32)[..., None]
     return out * alpha + rgb * (1.0 - alpha)
@@ -84,7 +84,7 @@ def _scunet():
 
     d = ModelLoader().load_from_file(str(model_path("scunet_color_real_psnr.pth")))
     d.model.eval()
-    return d
+    return d.to(device())
 
 
 def denoise(rgb: np.ndarray, strength: float) -> np.ndarray:
@@ -125,7 +125,7 @@ def _codeformer():
     spandrel_extra_arches.install(ignore_duplicates=True)
     d = ModelLoader().load_from_file(str(model_path("codeformer.pth")))
     d.model.eval()
-    return d.model
+    return d.to(device()).model
 
 
 def _detect_faces(rgb: np.ndarray, cfg: FaceConfig) -> list[np.ndarray]:
@@ -337,7 +337,7 @@ def _ddcolor():
     ck = torch.load(str(model_path("ddcolor_modelscope.pth")), map_location="cpu", weights_only=False)
     net.load_state_dict(ck.get("params", ck), strict=False)
     net.eval()
-    return net
+    return net.to(device())
 
 
 def colorize(rgb: np.ndarray, saturation: float = 1.0, chroma_limit: float = 28.0) -> np.ndarray:
@@ -351,7 +351,7 @@ def colorize(rgb: np.ndarray, saturation: float = 1.0, chroma_limit: float = 28.
     Ls = cv2.cvtColor(small, cv2.COLOR_RGB2Lab)[..., :1]
     gray = cv2.cvtColor(np.concatenate([Ls, np.zeros_like(Ls), np.zeros_like(Ls)], -1), cv2.COLOR_Lab2RGB)
     with torch.inference_mode():
-        ab = _ddcolor()(to_tensor(gray))[0].numpy().transpose(1, 2, 0)
+        ab = _ddcolor()(to_tensor(gray))[0].float().cpu().numpy().transpose(1, 2, 0)
     ab = cv2.resize(ab, (w, h), interpolation=cv2.INTER_CUBIC) * saturation
     # soft saturation limit: muted colors are unchanged, "loud" ones
     # (sunburnt skin, garish hues) are gently toned down

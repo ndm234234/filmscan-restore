@@ -8,7 +8,7 @@ nose and mouth are protected from generative inpainting, and generative face res
 (CodeFormer) is off by default. A remaining scratch is preferred over an invented feature.
 
 Everything runs offline, using several neural networks in layers, each doing one narrow job.
-A regular CPU is enough.
+A regular CPU is enough; an NVIDIA GPU is used automatically if there is one (see [GPU](#gpu)).
 
 ## Install (once)
 
@@ -18,6 +18,7 @@ Requires Linux/macOS with [uv](https://github.com/astral-sh/uv) and `curl`.
 
 This creates a virtual environment (`~/.venvs/photorepair`), installs PyTorch and the
 dependencies, and downloads the model weights (~1.9 GB) into `models/`.
+With an NVIDIA card, run `./setup.sh --gpu` instead (installs PyTorch with CUDA).
 
 ## Usage
 
@@ -115,3 +116,18 @@ repository: `./setup.sh` downloads them from their authors, and they keep their 
 
 Vendored code: `photorepair/ddcolor/` (DDColor, Apache-2.0, license included) and the network
 architecture in `photorepair/scratch_net.py` (ported from Microsoft BOPBTL, MIT).
+
+## GPU
+
+With `./setup.sh --gpu` and an NVIDIA card, all networks (scratch detector, LaMa, SCUNet,
+CodeFormer, DDColor) run on the GPU; the rest of the pipeline (masks, face detection, tones)
+stays on the CPU. The device is chosen automatically and shown at start
+(`device: cuda (…)` or `device: cpu`) and in each photo's log.
+
+- `--device cpu` — force the CPU (e.g. if the card runs out of video memory)
+- `--device cuda:1` — a specific card
+- On a GPU photos are processed one at a time by default (`--jobs` overrides this).
+
+Results on GPU and CPU may differ slightly (floating-point rounding).
+To check a new machine: `~/.venvs/photorepair/bin/python tools/gpu_check.py` runs every network
+on the same input on CPU and GPU and prints the difference and the speed-up.

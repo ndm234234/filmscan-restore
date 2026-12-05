@@ -14,7 +14,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from . import progress
-from .common import model_path
+from .common import device, model_path
 
 
 class _Downsample(nn.Module):
@@ -103,7 +103,7 @@ def _net() -> ScratchUNet:
     net = ScratchUNet()
     net.load_state_dict(sd)
     net.eval()
-    return net
+    return net.to(device())
 
 
 _last: dict = {}
@@ -145,7 +145,7 @@ def _scratch_probability_whole(gray: np.ndarray, scale: float = 1.0) -> np.ndarr
     scale: downscale factor applied before the network (it was trained on ~256-512 px).
     """
     h, w = gray.shape
-    x = torch.from_numpy(gray.astype(np.float32))[None, None] * 2 - 1
+    x = torch.from_numpy(gray.astype(np.float32))[None, None].to(device()) * 2 - 1
     if scale != 1.0:
         x = F.interpolate(x, scale_factor=1 / scale, mode="bilinear", align_corners=False)
     sh, sw = x.shape[-2:]
@@ -155,4 +155,4 @@ def _scratch_probability_whole(gray: np.ndarray, scale: float = 1.0) -> np.ndarr
         p = torch.sigmoid(_net()(x))[..., :sh, :sw]
     if scale != 1.0:
         p = F.interpolate(p, size=(h, w), mode="bilinear", align_corners=False)
-    return p[0, 0].numpy()
+    return p[0, 0].float().cpu().numpy()

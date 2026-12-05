@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local restoration of old photos with several layers of neural networks (runs on CPU).
+"""Local restoration of old photos with several layers of neural networks (CPU, or an NVIDIA GPU if present).
 
 Examples:
     python restore.py                              # everything from Job/In -> Job/Out
@@ -39,7 +39,7 @@ import cv2
 import numpy as np
 import torch
 
-from photorepair.common import IMAGE_EXTS, load_image, save_image
+from photorepair.common import IMAGE_EXTS, device_info, load_image, save_image, set_device
 from photorepair.layers import FaceConfig, colorize, face_masks, keep_earrings, ToneConfig, denoise, inpaint, restore_faces, tone
 from photorepair.scratches import ScratchConfig, destripe, detect_defects, overlay, speck_mask, suppress_thin_bright
 from photorepair import progress as P
@@ -115,6 +115,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--jobs", type=int, default=0,
                    help="how many photos to process in parallel (0 = auto: up to 4, based on free memory, ~6 GB per photo)")
     p.add_argument("--threads", type=int, default=0, help="CPU threads per photo (0 = cores / jobs)")
+    p.add_argument("--device", default="auto",
+                   help="where the networks run: auto (NVIDIA GPU if PyTorch sees one, else CPU), cpu, cuda, cuda:1... "
+                        "(default: %(default)s)")
     return p.parse_args(argv)
 
 
@@ -193,6 +196,7 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
     src, gray = load_image(path)
     orig_h, orig_w = src.shape[:2]
     print(f"{rel / path.name}: {src.shape[1]}x{src.shape[0]}, {'B&W' if gray else 'color'}")
+    print(f"  device: {device_info()}")
     orig_side = max(src.shape[:2])          # the result is saved at the original scan resolution
     if args.max_size and max(src.shape[:2]) > args.max_size:
         k = max(src.shape[:2]) / args.max_size
@@ -360,6 +364,7 @@ def _run_one(f: Path, rel: Path, fargs: argparse.Namespace, threads: int, quiet:
     queue receives progress messages (stage, tiles) for the progress screen."""
     torch.set_num_threads(threads)
     cv2.setNumThreads(threads)
+    set_device(fargs.device)    # also in worker processes: they start with the default (CPU)
     if queue is not None:
         P.set_hook(lambda msg: queue.put((key, msg)))
     buf = io.StringIO()
@@ -398,7 +403,7 @@ class _Screen:
 
     NAME_W = 44
 
-    def __init__(self, total: int, jobs: int, threads: int):
+    def __init__(self, total: int, jobs: int, threads: int, dev: str):
         from rich.console import Console
         from rich.live import Live
         # bind to the real terminal now: with jobs == 1, _run_one redirects sys.stdout into the log buffer,
@@ -411,7 +416,7 @@ class _Screen:
         self.live = Live(console=self.console, refresh_per_second=4, get_renderable=self.render,
                          transient=False, redirect_stdout=False, redirect_stderr=False)
         self.console.print(f"Photos: [bold]{total}[/] · in parallel: [bold]{jobs}[/] × {threads} threads "
-                           f"· logs: Out/logs/")
+                           f"· device: [bold]{dev}[/] · logs: Out/logs/")
 
     def __enter__(self):
         self.live.start()
@@ -567,7 +572,12 @@ def main() -> None:
         todo.append((f, rel, fargs))
     if not todo:
         return
-    jobs = args.jobs or _auto_jobs()
+    try:
+        set_device(args.device)     # check early: --device cuda without a GPU fails here, not on every photo
+    except RuntimeError as e:
+        sys.exit(str(e))
+    # on a GPU, one photo at a time: parallel processes would each load all networks into video memory
+    jobs = args.jobs or (1 if device_info() != "cpu" else _auto_jobs())
     jobs = max(1, min(jobs, len(todo)))
     threads = args.threads or max(1, (os.cpu_count() or 8) // jobs)
     if args.verbose:
@@ -578,7 +588,7 @@ def main() -> None:
                 sys.exit(1)
         return
 
-    screen = _Screen(len(todo), jobs, threads)
+    screen = _Screen(len(todo), jobs, threads, device_info())
     if jobs == 1:
         # in this same process: progress messages go straight to the screen
         with screen:
