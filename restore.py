@@ -40,6 +40,7 @@ import numpy as np
 import torch
 
 from photorepair.common import IMAGE_EXTS, device_info, load_image, save_image, set_device
+from photorepair.rounds import new_fraction, round_mask
 from photorepair.layers import FaceConfig, colorize, face_masks, keep_earrings, ToneConfig, denoise, inpaint, restore_faces, tone
 from photorepair.scratches import ScratchConfig, destripe, detect_defects, overlay, speck_mask, suppress_thin_bright
 from photorepair import progress as P
@@ -298,6 +299,8 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
         step("2a. fine scratches on skin", "2a_skin.png", img, gray)
 
     P.stage(5)
+    done = np.zeros(img.shape[:2], np.uint8)     # pixels inpainted by the rounds so far
+    ears = face_masks.ears if not args.inpaint_faces else np.zeros_like(done)
     for rnd in range(1, (args.second_pass if not args.no_inpaint else 0) + 1):
         # after a pass scratch density drops, so the texture filter no longer rejects the rest
         P.detail(f"round {rnd}: repeat detection on the cleaned image")
@@ -307,13 +310,16 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
         m2 = SX.shape_gate(m2, line_score=cv2.dilate(best, np.ones((5, 5), np.uint8)), min_score=1.0)
         if scfg.wide:   # wide abrasions are not thin lines: they would not pass the shape gate
             m2 |= wide_scaled(img, scfg, scale) & (1 - protect)
+        m2 = round_mask(m2, protect, ears)
+        new = new_fraction(m2, done)
+        done |= m2
         if m2.any():
             P.detail(f"round {rnd}: inpainting what was found: {m2.mean() * 100:.2f}% of area")
             img = inpaint(img, m2)
             if args.skin_clean > 0 and skin.any():
                 img = skin_clean(img)
         step(f"2c. second pass, round {rnd} ({m2.mean() * 100:.2f}%)", f"2c_pass{rnd}.png", img, gray)
-        if m2.mean() < 0.0005:      # nothing new found: further rounds would change nothing
+        if new < 0.0005:      # nothing new found (only old seams): further rounds would change nothing
             break
 
     P.stage(6)
