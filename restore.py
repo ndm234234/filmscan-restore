@@ -73,7 +73,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     g.add_argument("--no-mouth-clean", dest="mouth_clean", action="store_false",
                    help="do not inpaint scratches and specks around the mouth and nose")
     g.add_argument("--no-face-lines", action="store_true", help="do not clean thin bright lines in protected face areas")
-    g.add_argument("--second-pass", type=int, default=1, help="repeat detection + inpainting on the cleaned image (0 = off)")
+    g.add_argument("--second-pass", type=int, default=3,
+                   help="up to N extra detection + inpainting rounds on the cleaned image; stops early when a round "
+                        "finds < 0.05%% of the area (0 = off, default: %(default)s)")
     g.add_argument("--skin-clean", type=float, default=0.5,
                    help="suppress thin bright scratches on facial skin 0..1 (default: %(default)s)")
     g = p.add_argument_group("noise")
@@ -186,6 +188,17 @@ def detect_scaled(img: np.ndarray, cfg: ScratchConfig, scale: float, skin: np.nd
     return cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d))) | full
 
 
+def wide_scaled(img: np.ndarray, cfg: ScratchConfig, scale: float) -> np.ndarray:
+    """Wide-abrasion mask computed on the ~WORK_SIZE px copy (where its widths are tuned), at img's size."""
+    from photorepair.scratch_wide import wide_abrasion_mask
+    g = img @ np.array([0.299, 0.587, 0.114], np.float32)
+    if scale <= 1:
+        return wide_abrasion_mask(g, thr=cfg.wide_threshold, min_len=cfg.wide_min_length)
+    h, w = g.shape
+    m = wide_abrasion_mask(_small(g, scale), thr=cfg.wide_threshold, min_len=cfg.wide_min_length)
+    return (cv2.resize(m.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) > 0.3).astype(np.uint8)
+
+
 def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
     """rel is the photo's subfolder relative to the input folder; it is mirrored in the output folder."""
     t0 = time.time()
@@ -285,19 +298,23 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
         step("2a. fine scratches on skin", "2a_skin.png", img, gray)
 
     P.stage(5)
-    for _ in range(args.second_pass if not args.no_inpaint else 0):
-        # after the first pass scratch density drops, so the texture filter no longer rejects them
-        P.detail("repeat detection on the cleaned image")
+    for rnd in range(1, (args.second_pass if not args.no_inpaint else 0) + 1):
+        # after a pass scratch density drops, so the texture filter no longer rejects the rest
+        P.detail(f"round {rnd}: repeat detection on the cleaned image")
         g2 = img @ np.array([0.299, 0.587, 0.114], np.float32)
         _, best, _ = SX.ridge_mask(g2, 1.0, max_density=1, return_score=True)
-        m2 = detect_scaled(img, scfg, scale, skin) & (1 - protect)
+        m2 = detect_scaled(img, replace(scfg, wide=False), scale, skin) & (1 - protect)
         m2 = SX.shape_gate(m2, line_score=cv2.dilate(best, np.ones((5, 5), np.uint8)), min_score=1.0)
+        if scfg.wide:   # wide abrasions are not thin lines: they would not pass the shape gate
+            m2 |= wide_scaled(img, scfg, scale) & (1 - protect)
         if m2.any():
-            P.detail(f"inpainting what was found: {m2.mean() * 100:.1f}% of area")
+            P.detail(f"round {rnd}: inpainting what was found: {m2.mean() * 100:.2f}% of area")
             img = inpaint(img, m2)
             if args.skin_clean > 0 and skin.any():
                 img = skin_clean(img)
-        step(f"2c. second pass ({m2.mean() * 100:.1f}%)", "2c_pass2.png", img, gray)
+        step(f"2c. second pass, round {rnd} ({m2.mean() * 100:.2f}%)", f"2c_pass{rnd}.png", img, gray)
+        if m2.mean() < 0.0005:      # nothing new found: further rounds would change nothing
+            break
 
     P.stage(6)
     P.detail(f"background {args.denoise:.0%}, faces {args.face_denoise:.0%}")
@@ -527,7 +544,7 @@ def _note(log: str) -> str:
     m = re.search(r"defect mask \(([\d.]+)%\)", log)
     if m:
         parts.append(f"defects {m.group(1)}%")
-    m = re.search(r"second pass \(([\d.]+)%\)", log)
+    m = re.search(r"second pass, round \d+ \(([\d.]+)%\)", log)
     if m:
         parts.append(f"second pass {m.group(1)}%")
     return " · ".join(parts)
