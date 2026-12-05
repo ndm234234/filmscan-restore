@@ -413,10 +413,13 @@ class _Screen:
         self.rows: dict[str, dict] = {}
         self.finished: set[str] = set()
         self.jobs, self.threads = jobs, threads
+        from rich.markup import escape
+        # shown on the live status line for the whole run: bright, not dimmed like the rest of it
+        self.dev = (f"[bold green]GPU {escape(dev)}[/]" if dev != "cpu" else "[bold yellow]CPU[/]")
         self.live = Live(console=self.console, refresh_per_second=4, get_renderable=self.render,
                          transient=False, redirect_stdout=False, redirect_stderr=False)
         self.console.print(f"Photos: [bold]{total}[/] · in parallel: [bold]{jobs}[/] × {threads} threads "
-                           f"· device: [bold]{dev}[/] · logs: Out/logs/")
+                           f"· device: {self.dev} · logs: Out/logs/")
 
     def __enter__(self):
         self.live.start()
@@ -472,7 +475,7 @@ class _Screen:
         else:
             info += " · estimate after the first photo"
         load = os.getloadavg()[0]
-        sysline = (f"[dim]elapsed {_hms(el)} · CPU load {load:.1f}/{os.cpu_count()} · "
+        sysline = (f"[dim]elapsed {_hms(el)} ·[/] device: {self.dev} [dim]· CPU load {load:.1f}/{os.cpu_count()} · "
                    f"free memory {_mem_free_gb():.1f} GB[/]")
         head = Table.grid(padding=(0, 1), expand=True)
         head.add_column(width=2)
