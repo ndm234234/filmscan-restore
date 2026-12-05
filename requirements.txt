@@ -1,0 +1,7 @@
+torch
+spandrel
+spandrel_extra_arches
+opencv-python-headless
+numpy
+pillow
+rich

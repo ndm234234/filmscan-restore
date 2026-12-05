@@ -1,0 +1,22 @@
+# Working files: scans and results are private and never committed
+Job/In/*
+Job/Out/*
+!Job/In/.gitkeep
+!Job/Out/.gitkeep
+
+# Model weights (~1.9 GB) are downloaded by ./setup.sh
+models/*
+!models/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

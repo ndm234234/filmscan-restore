@@ -1,0 +1,117 @@
+# filmscan-restore
+
+Local restoration of scanned old black-and-white photos and film negatives:
+scratches, dust, dense faint stripes, grain — plus optional colorization.
+
+**Fidelity first.** The pipeline removes defects but never redraws faces: eyes, brows,
+nose and mouth are protected from generative inpainting, and generative face restoration
+(CodeFormer) is off by default. A remaining scratch is preferred over an invented feature.
+
+Everything runs offline, using several neural networks in layers, each doing one narrow job.
+A regular CPU is enough.
+
+## Install (once)
+
+Requires Linux/macOS with [uv](https://github.com/astral-sh/uv) and `curl`.
+
+    ./setup.sh
+
+This creates a virtual environment (`~/.venvs/photorepair`), installs PyTorch and the
+dependencies, and downloads the model weights (~1.9 GB) into `models/`.
+
+## Usage
+
+Put scans into `Job/In/` (subfolders are fine) and run:
+
+    ./restore.sh                              # everything in Job/In -> Job/Out (B/W + color)
+    ./restore.sh --no-color                   # B/W only
+    ./restore.sh Job/In/024.jpg               # a single file
+    ./restore.sh Job/In/024.jpg --crop 0.5,0.3,0.2,0.3   # quick test on a fragment
+    ./restore.sh --force                      # redo photos that are already done
+    ./restore.sh --help                       # all options
+
+The output mirrors the input folder structure:
+
+    Job/In/Wedding/080.jpg  ->  Job/Out/Restored/Wedding/080.png        B/W, 16-bit, at scan resolution
+                                Job/Out/Restored/Wedding/080_color.png  colorized version
+                                Job/Out/Wedding/080_compare.jpg         before / after
+                                Job/Out/steps/Wedding/080/              intermediate layers (1_mask.png = detected defects)
+                                Job/Out/logs/Wedding/080.txt            processing log
+
+`Job/Out/Restored/` contains only the finished photos. When a folder is processed, photos
+that already have a result are skipped, so you can keep adding scans to `Job/In/` and run
+again. A file given explicitly is always processed. Hidden folders are ignored.
+
+Per-photo options: put `<name>.args` next to the scan, e.g. `Job/In/080.args` containing
+`--blobs --dark-blobs`.
+
+A live progress screen shows the overall progress with an ETA, and for each photo in work
+the current stage (of 8), tile progress and what exactly is being done.
+
+## How it works
+
+Large scans are processed at a working size of 2560 px (`--max-size`): the real sharpness of
+a 35 mm negative is below that, above it there is only grain and scratches. The result is
+upscaled back to the scan resolution (Lanczos) — no detail is invented.
+
+| # | Layer | Tool |
+|---|-------|------|
+| 0 | Dense faint stripes: the brightness offset of each stripe is subtracted, details are not redrawn | algorithm |
+| 1 | Defect mask at two scales (1280 for large, 2560 for fine defects): horizontal and oblique scratches, a scratch-detection network confirmed by line thinness, dust; texture filter (brick, needles, lace) | algorithm + BOPBTL |
+| 1a | Faces (multi-scale detection): eyes with brows, nose and mouth are never inpainted; earrings are protected; skin gets a more sensitive search | YuNet |
+| 1b | Scratch-detection network on a 2× upscaled copy (sees thin scratches); dark rims of large spots | BOPBTL |
+| 2 | Inpainting of the mask | LaMa |
+| 2b | Thin bright lines inside protected face zones: brightness is only clamped to the neighbours, nothing is drawn; catchlights are kept | algorithm |
+| 2b' | Mouth and nose: scratches across the lips and dust specks are inpainted with a narrow mask (eyes untouched) | LaMa |
+| 2a | Suppression of thin bright scratches on skin (no redraw, skin brightness preserved) | algorithm |
+| 2c | Second detection + inpainting pass on the cleaned image (line-shaped defects only) | algorithm + LaMa |
+| 3 | Denoise: 70 % on the background, 20 % on faces (stronger makes skin look like rubber) | SCUNet |
+| 4 | Optional (`--faces`): generative face restoration — off by default, changes features | CodeFormer |
+| 5 | Tone: auto levels, auto gamma for over/under-exposed frames, local contrast, clarity, gentle sharpening | algorithm |
+| 6 | Colorization (`--no-color` to skip): the network predicts only color; brightness and detail come from the B/W result | DDColor |
+
+## Speed
+
+On an i7-14700K VM (16 vCPU) one photo takes ~6–9 min alone. Several photos are processed in
+parallel (`--jobs`, default: auto, up to 4 depending on free memory, ~6 GB per photo).
+On CPUs with efficiency cores, one process with 8 threads is as fast as with 16, so 4 processes
+× 4 threads give ~1.8–2.4× more photos per hour. Results are identical.
+
+- `--jobs 1` — one photo at a time (e.g. when another heavy program is running)
+- `--threads N` — threads per photo (default: cores / jobs)
+
+## Useful options
+
+- `--denoise 0.7`, `--face-denoise 0.2` — denoise strength on background / faces (0 = off)
+- `--grain 0.3` — bring back part of the removed film grain (default 0)
+- `--destripe 0.8` — stronger stripe removal (default 1.0; 0 = off)
+- `--scratch-threshold 2.0` — catch more scratches (default 2.5)
+- `--blobs` — large white spots (indoor shots), `--dark-blobs` — also dark blots
+- `--clarity`, `--sharpen` — local contrast and sharpness (default 0.25 / 0.25)
+- `--saturation 0.7` — calmer colors (default 0.9)
+- `--skin-clean 0` — do not touch thin scratches on skin (default 0.5)
+- `--no-mouth-clean`, `--no-face-lines`, `--no-net2x`, `--second-pass 0` — disable individual layers
+- `--faces` — CodeFormer face restoration (may make faces look younger / "drawn")
+- `--retouch` — additionally save `<name>_retouch` with full generative face retouching; the main result is unchanged
+- `--no-auto-gamma` — do not correct over/under-exposure
+- `--recolor` — only re-run colorization on finished results (seconds)
+- `--max-size 0` — work at full scan resolution (slow and usually worse)
+- `--no-steps` — do not save intermediate layers
+- `--verbose` — plain line-by-line log instead of the progress screen
+
+## Models and licenses
+
+The code of this project is MIT-licensed (see `LICENSE`). Model weights are **not** part of the
+repository: `./setup.sh` downloads them from their authors, and they keep their own licenses.
+
+| Model | Used for | Source | License |
+|---|---|---|---|
+| LaMa (big-lama) | inpainting | [advimman/lama](https://github.com/advimman/lama) (TorchScript from Sanster/models) | Apache-2.0 |
+| SCUNet | denoising | [cszn/SCUNet](https://github.com/cszn/SCUNet) | Apache-2.0 |
+| BOPBTL scratch detection | scratch detection | [microsoft/Bringing-Old-Photos-Back-to-Life](https://github.com/microsoft/Bringing-Old-Photos-Back-to-Life) | MIT |
+| YuNet | face detection | [opencv/opencv_zoo](https://github.com/opencv/opencv_zoo) | MIT |
+| DDColor | colorization | [piddnad/DDColor](https://github.com/piddnad/DDColor) | Apache-2.0 |
+| CodeFormer | only with `--faces` / `--retouch` | [sczhou/CodeFormer](https://github.com/sczhou/CodeFormer) | S-Lab License 1.0 — **non-commercial use only** |
+
+Vendored code: `photorepair/ddcolor/` (DDColor, Apache-2.0, license included) and the network
+architecture in `photorepair/scratch_net.py` (ported from Microsoft BOPBTL, MIT).
