@@ -53,3 +53,14 @@ def test_grain_only_adds_little():
     seed = np.zeros_like(g, np.uint8)
     seed[300, 100:130] = 1
     assert trace_scratches(g, seed).sum() < 40
+
+
+def test_does_not_follow_rim_along_object_edge():
+    """A thin bright rim along the edge of a tree trunk (dark forest left, lighter bark right)
+    is real detail: a short piece of it may be detected, but tracing must not run along it."""
+    g = grain(600, 600)
+    g[:, 300:] += 0.25
+    g, t = draw_line(g, (301, 0), (301, 599), 2, 0.08)
+    seed = np.zeros_like(t)
+    seed[280:320, 300:303] = 1
+    assert trace_scratches(g, seed).sum() < 60

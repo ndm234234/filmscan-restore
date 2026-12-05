@@ -60,7 +60,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     g.add_argument("--blobs", action="store_true",
                    help="remove large white spots (emulsion damage). For indoor shots; outdoors it confuses them with gaps in foliage")
     g.add_argument("--dark-blobs", action="store_true", help="also remove dark blotches (careful: shadows, gaps in foliage)")
-    g.add_argument("--vertical", action="store_true", help="also detect vertical scratches")
+    g.add_argument("--vertical", action="store_true", help="(kept for old .args files: vertical scratches are now searched by default)")
+    g.add_argument("--no-vertical", action="store_true", help="do not search vertical scratches with the line detector")
     g.add_argument("--no-wide", action="store_true", help="do not detect wide soft-edged abrasions (5-20 px bands)")
     g.add_argument("--no-trace", action="store_true", help="do not follow detected scratches past their ends")
     g.add_argument("--inpaint-faces", action="store_true",
@@ -219,7 +220,7 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
     if scale > 1:
         print(f"  large scan: scale x{scale:.1f}, defect detection on a {WORK_SIZE} px copy")
     scfg = ScratchConfig(line_threshold=args.scratch_threshold,
-                         detect_dark=args.dark_scratches, vertical_lines=args.vertical, blobs=args.blobs or args.dark_blobs, dark_blobs=args.dark_blobs,
+                         detect_dark=args.dark_scratches, vertical_lines=not args.no_vertical, blobs=args.blobs or args.dark_blobs, dark_blobs=args.dark_blobs,
                          destripe_threshold=args.destripe, wide=not args.no_wide,
                          trace=not args.no_trace)
     P.detail(f"{orig_w}x{orig_h} → working {img.shape[1]}x{img.shape[0]}, faint stripe removal")

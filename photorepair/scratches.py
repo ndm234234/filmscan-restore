@@ -22,7 +22,7 @@ class ScratchConfig:
     line_max_width: int = 3         # maximum scratch width, px
     detect_bright: bool = True      # light scratches (typical for negatives)
     detect_dark: bool = False       # dark scratches (careful: catches bark texture, brick joints)
-    vertical_lines: bool = False    # also look for vertical ones
+    vertical_lines: bool = True     # also look for vertical ones
     use_net: bool = True            # neural scratch detector (Microsoft BOPBTL)
     net_threshold: float = 0.4      # "scratch" probability threshold
     net_scale: float = 1.0          # downscale before the network (1 = full resolution)
@@ -45,6 +45,7 @@ class ScratchConfig:
     destripe_threshold: float = 1.0 # faint stripes: threshold (0 = off)
     scale: float = 1.0              # photo scale relative to ~1280 px (for destriping at full resolution)
     destripe_min_length: int = 25   # faint stripes: minimum straight-segment length, px
+    destripe_vertical: bool = False # faint-stripe removal also on vertical lines (dims thin twigs)
     wide: bool = True               # wide soft-edged abrasions (5-20 px bands), see scratch_wide.py
     wide_threshold: float = 0.5     # abrasion probability threshold (BOPBTL on a 2x smaller copy)
     wide_min_length: int = 40       # minimum abrasion length, px on the working copy
@@ -64,12 +65,28 @@ def _line_mask(g: np.ndarray, cfg: ScratchConfig, sign: float, axis: int) -> np.
     rs = cv2.blur(resid, along_box)
     noise = _local_noise(rs)
     cand = (rs > cfg.line_threshold * noise).astype(np.uint8)
+    # a scratch is brighter (darker) than BOTH sides; the edge of a wide object is not, although
+    # the median across it is biased (it is the extreme of the object's pixels) and leaves a residual
+    d = cfg.line_max_width + 2
+    s1 = _shift(g, d, axis)
+    s2 = _shift(g, -d, axis)
+    two = cv2.blur(np.minimum(sign * (g - s1), sign * (g - s2)), along_box)
+    cand &= (two > 0.5 * rs).astype(np.uint8)
     # bridge gaps and keep only long structures
     L = cfg.line_min_length
     along = (L, 1) if axis == 1 else (1, L)
     gap = (7, 1) if axis == 1 else (1, 7)
     cand = cv2.morphologyEx(cand, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, gap))
     return cv2.morphologyEx(cand, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, along))
+
+
+def _shift(g: np.ndarray, d: int, axis: int) -> np.ndarray:
+    """g shifted by d px across lines along axis (1 = horizontal lines: shift in y), edges replicated."""
+    if axis == 1:
+        idx = np.clip(np.arange(g.shape[0]) + d, 0, g.shape[0] - 1)
+        return g[idx]
+    idx = np.clip(np.arange(g.shape[1]) + d, 0, g.shape[1] - 1)
+    return g[:, idx]
 
 
 def _median_1d(g: np.ndarray, k: int, vertical: bool) -> np.ndarray:
@@ -170,7 +187,10 @@ def detect_defects(rgb: np.ndarray, cfg: ScratchConfig, skin: np.ndarray | None 
     signs = ([1.0] if cfg.detect_bright else []) + ([-1.0] if cfg.detect_dark else [])
     for axis in axes:
         for s in signs:
-            mask |= _line_mask(g, cfg, s, axis)
+            m = _line_mask(g, cfg, s, axis)
+            if axis == 0:   # vertical: pinstripes and tree trunks give rows of parallel lines, scratches do not
+                m = _drop_dense(m, 41, cfg.oblique_max_density)
+            mask |= m
     if cfg.oblique:
         mask |= _oblique_mask(g, cfg, skin)
     if cfg.use_net:
@@ -220,7 +240,7 @@ def destripe(rgb: np.ndarray, cfg: ScratchConfig) -> np.ndarray:
     if cfg.destripe_threshold <= 0:
         return rgb
     g = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
-    axes = [1] + ([0] if cfg.vertical_lines else [])
+    axes = [1] + ([0] if cfg.destripe_vertical else [])
     corr = np.zeros_like(g)
     for axis in axes:
         # narrow window: stripes are dense (every 3-5 rows), a wide window "sees" them as background

@@ -27,12 +27,23 @@ def _sample(img: np.ndarray, x: float, y: float) -> float:
 
 
 def _contrast(gb, noise, p, d, side):
-    """How much brighter the point p is than both points +-side px across direction d, in grain units."""
+    """(how much brighter p is than both points +-side px across direction d, side1 - side2),
+    both in grain units."""
     n = np.array([-d[1], d[0]])
     c = _sample(gb, *p)
     s1 = _sample(gb, *(p + side * n))
     s2 = _sample(gb, *(p - side * n))
-    return (c - max(s1, s2)) / max(_sample(noise, *p), 1e-4)
+    nz = max(_sample(noise, *p), 1e-4)
+    return (c - max(s1, s2)) / nz, (s1 - s2) / nz
+
+
+def _segment_score(gb, noise, q0, dc, side, look):
+    """Mean contrast along a segment, minus half the mean (signed) difference between its sides:
+    a scratch lies on a similar background on both sides, a bright rim along the edge of an
+    object (a tree trunk) does not. Differences up to 1.5 grain units are grain and are ignored
+    (a step edge gives 10-20)."""
+    vals = [_contrast(gb, noise, q0 + k * dc, dc, side) for k in range(1, look + 1, 2)]
+    return float(np.mean([v[0] for v in vals]) - 0.5 * max(0.0, abs(np.mean([v[1] for v in vals])) - 1.5))
 
 
 def _rot(d: np.ndarray, deg: float) -> np.ndarray:
@@ -58,7 +69,7 @@ def _walk(gb, noise, start, d, width, lower, step, max_gap, max_extend, look=12,
             dc = _rot(d, t)
             for o in shifts:
                 q0 = pos + o * n
-                v = np.mean([_contrast(gb, noise, q0 + k * dc, dc, side) for k in range(1, look + 1, 2)])
+                v = _segment_score(gb, noise, q0, dc, side, look)
                 if v > best:
                     best, best_d, best_o = v, dc, o
         if best > lower:
