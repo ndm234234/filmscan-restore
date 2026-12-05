@@ -189,7 +189,7 @@ def detect_defects(rgb: np.ndarray, cfg: ScratchConfig, skin: np.ndarray | None 
         for s in signs:
             m = _line_mask(g, cfg, s, axis)
             if axis == 0:   # vertical: pinstripes and tree trunks give rows of parallel lines, scratches do not
-                m = _drop_dense(m, 41, cfg.oblique_max_density)
+                m = _drop_dense(m, 41, cfg.oblique_max_density) & _drop_paralleled(m, 40)
             mask |= m
     if cfg.oblique:
         mask |= _oblique_mask(g, cfg, skin)
@@ -356,6 +356,24 @@ def _drop_dense(mask: np.ndarray, win: int, max_density: float) -> np.ndarray:
     mean_d = np.bincount(lab.ravel(), weights=dens.ravel(), minlength=n) / np.maximum(stats[:, cv2.CC_STAT_AREA], 1)
     keep = (mean_d <= max_density).astype(np.uint8)
     keep[0] = 0
+    return keep[lab]
+
+
+def _drop_paralleled(mask: np.ndarray, reach: int, min_len: int = 15) -> np.ndarray:
+    """Removes long vertical components that have a parallel neighbour of similar extent within
+    `reach` px: the outermost stripe of a striped fabric (too few neighbours for _drop_dense) or
+    the two edges of a trunk. A scratch runs alone."""
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    x, y, bw, bh = (st[1:, k].astype(np.float64) for k in range(4))
+    ids = np.nonzero((bh >= min_len) & (bh >= 3 * bw))[0]
+    keep = np.ones(n, np.uint8)
+    keep[0] = 0
+    if len(ids) > 1:
+        cx, top, bot, h = x[ids] + bw[ids] / 2, y[ids], y[ids] + bh[ids], bh[ids]
+        dx = np.abs(cx[:, None] - cx[None, :])
+        over = np.minimum(bot[:, None], bot[None, :]) - np.maximum(top[:, None], top[None, :])
+        par = (dx > 2) & (dx <= reach) & (over >= 0.5 * np.minimum(h[:, None], h[None, :]))
+        keep[ids[par.any(1)] + 1] = 0
     return keep[lab]
 
 

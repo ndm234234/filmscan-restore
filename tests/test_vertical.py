@@ -2,7 +2,7 @@
 import numpy as np
 
 from photorepair.scratches import ScratchConfig, destripe, detect_defects
-from synth import coverage, draw_line, grain
+from synth import coverage, draw_line, grain, pinstripes
 
 
 def test_vertical_scratch_found():
@@ -29,3 +29,14 @@ def test_destripe_keeps_vertical_twig():
     g[:, 200] += 0.02                      # a faint 1 px vertical line: a twig, not a stripe
     out = destripe(np.dstack([g] * 3), ScratchConfig())[..., 0]
     assert (out[:, 200] - 0.5 * (out[:, 197] + out[:, 203])).mean() > 0.018
+
+
+def test_border_pinstripe_not_taken():
+    """The outermost stripe of a striped fabric has few neighbours in the density window;
+    it is still a stripe, not a scratch."""
+    g = grain(400, 400)
+    stripes = pinstripes(400, 400, period=16, contrast=0.08) - grain(400, 400)
+    g[:, 100:300] += stripes[:, 100:300]          # the fabric covers the middle only
+    rgb = np.dstack([np.clip(g, 0, 1)] * 3)
+    old = detect_defects(rgb, ScratchConfig(vertical_lines=False)).mean()
+    assert detect_defects(rgb, ScratchConfig()).mean() - old < 0.001
