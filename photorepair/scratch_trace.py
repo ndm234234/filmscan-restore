@@ -87,6 +87,19 @@ def _walk(gb, noise, start, d, width, lower, step, max_gap, max_extend, look=12,
     return acc
 
 
+def _keep(acc, end, lab, own, tail):
+    """A walk that reaches another piece of the mask is a bridge between two pieces of one
+    scratch: kept whole. A walk into nothing may just as well be running along a real narrow
+    bright object (a pole, a twig, a necklace): only a short tail of it is kept."""
+    h, w = lab.shape
+    for k, p in enumerate(acc):
+        x, y = int(round(p[0])), int(round(p[1]))
+        win = lab[max(y - 2, 0):min(y + 3, h), max(x - 2, 0):min(x + 3, w)]
+        if ((win != 0) & (win != own)).any():
+            return acc[:k + 1]
+    return [p for p in acc if np.hypot(*(p - end)) <= tail]
+
+
 def trace_scratches(g: np.ndarray, mask: np.ndarray, lower: float = 1.2, step: int = 3, max_gap: int = 3,
                     max_extend: int = 400, min_seed_len: int = 15) -> np.ndarray:
     """New mask pixels (uint8 0/1) continuing the elongated pieces of mask; g: gray float32 0..1."""
@@ -124,6 +137,7 @@ def trace_scratches(g: np.ndarray, mask: np.ndarray, lower: float = 1.2, step: i
                     de = -de
             end = pts[int(np.argmax(ts))].astype(np.float64)
             acc = _walk(gb, noise, end, sgn * de, width, lower, step, max_gap, max_extend)
+            acc = _keep(acc, end, lab, i, min(30.0, float(max(rw, rh))))
             prev = end
             for p in acc:
                 cv2.line(out, (int(round(prev[0])), int(round(prev[1]))), (int(round(p[0])), int(round(p[1]))), 1, thick)
