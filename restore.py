@@ -61,6 +61,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="remove large white spots (emulsion damage). For indoor shots; outdoors it confuses them with gaps in foliage")
     g.add_argument("--dark-blobs", action="store_true", help="also remove dark blotches (careful: shadows, gaps in foliage)")
     g.add_argument("--vertical", action="store_true", help="also detect vertical scratches")
+    g.add_argument("--no-wide", action="store_true", help="do not detect wide soft-edged abrasions (5-20 px bands)")
     g.add_argument("--inpaint-faces", action="store_true",
                    help="inpaint defects on faces too (by default faces are protected: teeth/smiles are easily mistaken for scratches)")
     g.add_argument("--no-inpaint", action="store_true", help="do not inpaint defects")
@@ -172,7 +173,8 @@ def detect_scaled(img: np.ndarray, cfg: ScratchConfig, scale: float, skin: np.nd
     if scale <= 1:
         return detect_defects(img, cfg, skin)
     h, w = img.shape[:2]
-    full = detect_defects(img, cfg, skin) if scale <= 2.5 else 0   # fine scratches: at the current size
+    # fine scratches: at the current size; wide abrasions only on the copy (their widths are tuned for ~1280 px)
+    full = detect_defects(img, replace(cfg, wide=False), skin) if scale <= 2.5 else 0
     small = _small(img, scale)
     sskin = None if skin is None else cv2.resize(skin, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_NEAREST)
     m = detect_defects(small, replace(cfg, dilate=0), sskin)
@@ -217,7 +219,7 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
         print(f"  large scan: scale x{scale:.1f}, defect detection on a {WORK_SIZE} px copy")
     scfg = ScratchConfig(line_threshold=args.scratch_threshold,
                          detect_dark=args.dark_scratches, vertical_lines=args.vertical, blobs=args.blobs or args.dark_blobs, dark_blobs=args.dark_blobs,
-                         destripe_threshold=args.destripe)
+                         destripe_threshold=args.destripe, wide=not args.no_wide)
     P.detail(f"{orig_w}x{orig_h} → working {img.shape[1]}x{img.shape[0]}, faint stripe removal")
     if args.destripe > 0:
         img = destripe_scaled(img, scfg, scale, args.destripe_passes)

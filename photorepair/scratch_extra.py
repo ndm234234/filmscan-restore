@@ -46,8 +46,10 @@ def ridge_response(g, sign=1.0, sigmas=(1.0, 1.5)):
         best = np.where(upd, r, best); ang = np.where(upd, d, ang)
     return best, ang
 
-def two_sided(g, A, sign, d=3):
-    """value minus the more extreme of the two samples +-d px across the line."""
+def two_sided(g, A, sign, d=3, side_d=None):
+    """value minus the more extreme of the two samples +-d px across the line (side_d overrides d)."""
+    if side_d is not None:
+        d = side_d
     t = np.radians(A) + np.pi / 2
     dx, dy = (np.cos(t) * d).astype(np.float32), (-np.sin(t) * d).astype(np.float32)
     h, w = g.shape

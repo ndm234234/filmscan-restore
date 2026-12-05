@@ -45,6 +45,9 @@ class ScratchConfig:
     destripe_threshold: float = 1.0 # faint stripes: threshold (0 = off)
     scale: float = 1.0              # photo scale relative to ~1280 px (for destriping at full resolution)
     destripe_min_length: int = 25   # faint stripes: minimum straight-segment length, px
+    wide: bool = True               # wide soft-edged abrasions (5-20 px bands), see scratch_wide.py
+    wide_threshold: float = 0.5     # abrasion probability threshold (BOPBTL on a 2x smaller copy)
+    wide_min_length: int = 40       # minimum abrasion length, px on the working copy
 
 
 def _line_mask(g: np.ndarray, cfg: ScratchConfig, sign: float, axis: int) -> np.ndarray:
@@ -182,6 +185,9 @@ def detect_defects(rgb: np.ndarray, cfg: ScratchConfig, skin: np.ndarray | None 
         for s_ in ([1.0] if cfg.detect_bright else []) + ([-1.0] if cfg.detect_dark else []):
             extra |= _line_mask(g, sens, s_, 1)
         mask |= extra & skin
+    if cfg.wide and cfg.detect_bright:
+        from .scratch_wide import wide_abrasion_mask
+        mask |= wide_abrasion_mask(g, thr=cfg.wide_threshold, min_len=cfg.wide_min_length)
     mask |= _dust_mask(g, cfg)
     if cfg.blobs:
         mask |= _blob_mask(g, cfg)
