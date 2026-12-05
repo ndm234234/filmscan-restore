@@ -8,7 +8,7 @@ nose and mouth are protected from generative inpainting, and generative face res
 (CodeFormer) is off by default. A remaining scratch is preferred over an invented feature.
 
 Everything runs offline, using several neural networks in layers, each doing one narrow job.
-A regular CPU is enough; an NVIDIA GPU is used automatically if there is one (see [GPU](#gpu)).
+A regular CPU is enough; an NVIDIA GPU is used automatically if there is one (see [GPU.md](GPU.md)).
 
 ## Install (once)
 
@@ -121,8 +121,10 @@ architecture in `photorepair/scratch_net.py` (ported from Microsoft BOPBTL, MIT)
 
 With `./setup.sh --gpu` and an NVIDIA card, all networks (scratch detector, LaMa, SCUNet,
 CodeFormer, DDColor) run on the GPU; the rest of the pipeline (masks, face detection, tones)
-stays on the CPU. The device is chosen automatically and shown at start
-(`device: cuda (…)` or `device: cpu`) and in each photo's log.
+stays on the CPU. The device is chosen automatically and shown in the start line, on the status
+line during the whole run (green `GPU cuda (…)` or yellow `CPU`) and in each photo's log.
+
+**Setting up and testing on a GPU machine, step by step: [GPU.md](GPU.md).**
 
 - `--device cpu` — force the CPU (e.g. if the card runs out of video memory)
 - `--device cuda:1` — a specific card
