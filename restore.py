@@ -40,6 +40,7 @@ import numpy as np
 import torch
 
 from photorepair.common import IMAGE_EXTS, device_info, load_image, save_image, set_device
+from photorepair.rounds import new_fraction, round_mask
 from photorepair.layers import FaceConfig, colorize, face_masks, keep_earrings, ToneConfig, denoise, inpaint, restore_faces, tone
 from photorepair.scratches import ScratchConfig, destripe, detect_defects, overlay, speck_mask, suppress_thin_bright
 from photorepair import progress as P
@@ -60,7 +61,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     g.add_argument("--blobs", action="store_true",
                    help="remove large white spots (emulsion damage). For indoor shots; outdoors it confuses them with gaps in foliage")
     g.add_argument("--dark-blobs", action="store_true", help="also remove dark blotches (careful: shadows, gaps in foliage)")
-    g.add_argument("--vertical", action="store_true", help="also detect vertical scratches")
+    g.add_argument("--vertical", action="store_true", help="(kept for old .args files: vertical scratches are now searched by default)")
+    g.add_argument("--no-vertical", action="store_true", help="do not search vertical scratches with the line detector")
+    g.add_argument("--no-wide", action="store_true", help="do not detect wide soft-edged abrasions (5-20 px bands)")
+    g.add_argument("--no-trace", action="store_true", help="do not follow detected scratches past their ends")
     g.add_argument("--inpaint-faces", action="store_true",
                    help="inpaint defects on faces too (by default faces are protected: teeth/smiles are easily mistaken for scratches)")
     g.add_argument("--no-inpaint", action="store_true", help="do not inpaint defects")
@@ -70,7 +74,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     g.add_argument("--no-mouth-clean", dest="mouth_clean", action="store_false",
                    help="do not inpaint scratches and specks around the mouth and nose")
     g.add_argument("--no-face-lines", action="store_true", help="do not clean thin bright lines in protected face areas")
-    g.add_argument("--second-pass", type=int, default=1, help="repeat detection + inpainting on the cleaned image (0 = off)")
+    g.add_argument("--second-pass", type=int, default=3,
+                   help="up to N extra detection + inpainting rounds on the cleaned image; stops early when a round "
+                        "finds < 0.05%% of the area (0 = off, default: %(default)s)")
     g.add_argument("--skin-clean", type=float, default=0.5,
                    help="suppress thin bright scratches on facial skin 0..1 (default: %(default)s)")
     g = p.add_argument_group("noise")
@@ -172,7 +178,8 @@ def detect_scaled(img: np.ndarray, cfg: ScratchConfig, scale: float, skin: np.nd
     if scale <= 1:
         return detect_defects(img, cfg, skin)
     h, w = img.shape[:2]
-    full = detect_defects(img, cfg, skin) if scale <= 2.5 else 0   # fine scratches: at the current size
+    # fine scratches: at the current size; wide abrasions only on the copy (their widths are tuned for ~1280 px)
+    full = detect_defects(img, replace(cfg, wide=False), skin) if scale <= 2.5 else 0
     small = _small(img, scale)
     sskin = None if skin is None else cv2.resize(skin, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_NEAREST)
     m = detect_defects(small, replace(cfg, dilate=0), sskin)
@@ -180,6 +187,17 @@ def detect_scaled(img: np.ndarray, cfg: ScratchConfig, scale: float, skin: np.nd
     m = (m > 0.3).astype(np.uint8)
     d = 2 * max(1, round(cfg.dilate * scale / 2)) + 1   # ~1 px margin on the copy -> scaled proportionally
     return cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d))) | full
+
+
+def wide_scaled(img: np.ndarray, cfg: ScratchConfig, scale: float) -> np.ndarray:
+    """Wide-abrasion mask computed on the ~WORK_SIZE px copy (where its widths are tuned), at img's size."""
+    from photorepair.scratch_wide import wide_abrasion_mask
+    g = img @ np.array([0.299, 0.587, 0.114], np.float32)
+    if scale <= 1:
+        return wide_abrasion_mask(g, thr=cfg.wide_threshold, min_len=cfg.wide_min_length)
+    h, w = g.shape
+    m = wide_abrasion_mask(_small(g, scale), thr=cfg.wide_threshold, min_len=cfg.wide_min_length)
+    return (cv2.resize(m.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) > 0.3).astype(np.uint8)
 
 
 def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
@@ -216,8 +234,9 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
     if scale > 1:
         print(f"  large scan: scale x{scale:.1f}, defect detection on a {WORK_SIZE} px copy")
     scfg = ScratchConfig(line_threshold=args.scratch_threshold,
-                         detect_dark=args.dark_scratches, vertical_lines=args.vertical, blobs=args.blobs or args.dark_blobs, dark_blobs=args.dark_blobs,
-                         destripe_threshold=args.destripe)
+                         detect_dark=args.dark_scratches, vertical_lines=not args.no_vertical, blobs=args.blobs or args.dark_blobs, dark_blobs=args.dark_blobs,
+                         destripe_threshold=args.destripe, wide=not args.no_wide,
+                         trace=not args.no_trace)
     P.detail(f"{orig_w}x{orig_h} → working {img.shape[1]}x{img.shape[0]}, faint stripe removal")
     if args.destripe > 0:
         img = destripe_scaled(img, scfg, scale, args.destripe_passes)
@@ -280,19 +299,28 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
         step("2a. fine scratches on skin", "2a_skin.png", img, gray)
 
     P.stage(5)
-    for _ in range(args.second_pass if not args.no_inpaint else 0):
-        # after the first pass scratch density drops, so the texture filter no longer rejects them
-        P.detail("repeat detection on the cleaned image")
+    done = np.zeros(img.shape[:2], np.uint8)     # pixels inpainted by the rounds so far
+    ears = face_masks.ears if not args.inpaint_faces else np.zeros_like(done)
+    for rnd in range(1, (args.second_pass if not args.no_inpaint else 0) + 1):
+        # after a pass scratch density drops, so the texture filter no longer rejects the rest
+        P.detail(f"round {rnd}: repeat detection on the cleaned image")
         g2 = img @ np.array([0.299, 0.587, 0.114], np.float32)
         _, best, _ = SX.ridge_mask(g2, 1.0, max_density=1, return_score=True)
-        m2 = detect_scaled(img, scfg, scale, skin) & (1 - protect)
+        m2 = detect_scaled(img, replace(scfg, wide=False), scale, skin) & (1 - protect)
         m2 = SX.shape_gate(m2, line_score=cv2.dilate(best, np.ones((5, 5), np.uint8)), min_score=1.0)
+        if scfg.wide:   # wide abrasions are not thin lines: they would not pass the shape gate
+            m2 |= wide_scaled(img, scfg, scale) & (1 - protect)
+        m2 = round_mask(m2, protect, ears)
+        new = new_fraction(m2, done)
+        done |= m2
         if m2.any():
-            P.detail(f"inpainting what was found: {m2.mean() * 100:.1f}% of area")
+            P.detail(f"round {rnd}: inpainting what was found: {m2.mean() * 100:.2f}% of area")
             img = inpaint(img, m2)
             if args.skin_clean > 0 and skin.any():
                 img = skin_clean(img)
-        step(f"2c. second pass ({m2.mean() * 100:.1f}%)", "2c_pass2.png", img, gray)
+        step(f"2c. second pass, round {rnd} ({m2.mean() * 100:.2f}%)", f"2c_pass{rnd}.png", img, gray)
+        if new < 0.0005:      # nothing new found (only old seams): further rounds would change nothing
+            break
 
     P.stage(6)
     P.detail(f"background {args.denoise:.0%}, faces {args.face_denoise:.0%}")
@@ -522,7 +550,7 @@ def _note(log: str) -> str:
     m = re.search(r"defect mask \(([\d.]+)%\)", log)
     if m:
         parts.append(f"defects {m.group(1)}%")
-    m = re.search(r"second pass \(([\d.]+)%\)", log)
+    m = re.search(r"second pass, round \d+ \(([\d.]+)%\)", log)
     if m:
         parts.append(f"second pass {m.group(1)}%")
     return " · ".join(parts)

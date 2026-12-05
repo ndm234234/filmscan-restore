@@ -58,14 +58,16 @@ upscaled back to the scan resolution (Lanczos) — no detail is invented.
 | # | Layer | Tool |
 |---|-------|------|
 | 0 | Dense faint stripes: the brightness offset of each stripe is subtracted, details are not redrawn | algorithm |
-| 1 | Defect mask at two scales (1280 for large, 2560 for fine defects): horizontal and oblique scratches, a scratch-detection network confirmed by line thinness, dust; texture filter (brick, needles, lace) | algorithm + BOPBTL |
+| 1 | Defect mask at two scales (1280 for large, 2560 for fine defects): horizontal, vertical and oblique scratches (a line must be brighter than both sides, so object edges are not taken), a scratch-detection network confirmed by line thinness, dust; texture filter (brick, needles, lace, pinstripes) | algorithm + BOPBTL |
+| 1w | Wide soft-edged abrasions (~5–12 px bands on the 1280 copy): the scratch network on a 2× smaller copy, where they have the width it was trained on; parts thicker than an abrasion (a pocket square touching the band) are cut off | BOPBTL |
+| 1t | Scratch tracing: each detected piece is followed past its ends while the line stays brighter than both sides; joins scratches found only in pieces, follows curves, stops along object edges | algorithm |
 | 1a | Faces (multi-scale detection): eyes with brows, nose and mouth are never inpainted; earrings are protected; skin gets a more sensitive search | YuNet |
 | 1b | Scratch-detection network on a 2× upscaled copy (sees thin scratches); dark rims of large spots | BOPBTL |
 | 2 | Inpainting of the mask | LaMa |
 | 2b | Thin bright lines inside protected face zones: brightness is only clamped to the neighbours, nothing is drawn; catchlights are kept | algorithm |
 | 2b' | Mouth and nose: scratches across the lips and dust specks are inpainted with a narrow mask (eyes untouched) | LaMa |
 | 2a | Suppression of thin bright scratches on skin (no redraw, skin brightness preserved) | algorithm |
-| 2c | Second detection + inpainting pass on the cleaned image (line-shaped defects only) | algorithm + LaMa |
+| 2c | Up to 3 more detection + inpainting rounds on the cleaned image (line-shaped defects and wide abrasions); stops early when a round finds almost nothing | algorithm + LaMa |
 | 3 | Denoise: 70 % on the background, 20 % on faces (stronger makes skin look like rubber) | SCUNet |
 | 4 | Optional (`--faces`): generative face restoration — off by default, changes features | CodeFormer |
 | 5 | Tone: auto levels, auto gamma for over/under-exposed frames, local contrast, clarity, gentle sharpening | algorithm |
@@ -92,6 +94,8 @@ On CPUs with efficiency cores, one process with 8 threads is as fast as with 16,
 - `--saturation 0.7` — calmer colors (default 0.9)
 - `--skin-clean 0` — do not touch thin scratches on skin (default 0.5)
 - `--no-mouth-clean`, `--no-face-lines`, `--no-net2x`, `--second-pass 0` — disable individual layers
+- `--no-wide`, `--no-trace`, `--no-vertical` — disable wide-abrasion detection, scratch tracing, vertical line search
+- `--second-pass 1` — one extra detection + inpainting round instead of up to 3 (faster)
 - `--faces` — CodeFormer face restoration (may make faces look younger / "drawn")
 - `--retouch` — additionally save `<name>_retouch` with full generative face retouching; the main result is unchanged
 - `--no-auto-gamma` — do not correct over/under-exposure
@@ -133,3 +137,11 @@ line during the whole run (green `GPU cuda (…)` or yellow `CPU`) and in each p
 Results on GPU and CPU may differ slightly (floating-point rounding).
 To check a new machine: `~/.venvs/photorepair/bin/python tools/gpu_check.py` runs every network
 on the same input on CPU and GPU and prints the difference and the speed-up.
+
+## Tests
+
+    VIRTUAL_ENV=~/.venvs/photorepair uv pip install -r requirements-dev.txt
+    ~/.venvs/photorepair/bin/python -m pytest
+
+The tests use synthetic images (grain, scratches, abrasions, textures, tree trunks); they pin
+what each detector must find and what it must leave alone. Real photos are the final check.
