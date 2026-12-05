@@ -401,7 +401,9 @@ class _Screen:
     def __init__(self, total: int, jobs: int, threads: int):
         from rich.console import Console
         from rich.live import Live
-        self.console = Console(highlight=False)
+        # bind to the real terminal now: with jobs == 1, _run_one redirects sys.stdout into the log buffer,
+        # and a Console without its own file would draw the progress screen there
+        self.console = Console(file=sys.stdout, highlight=False)
         self.total, self.done, self.failed, self.t0 = total, 0, 0, time.time()
         self.rows: dict[str, dict] = {}
         self.finished: set[str] = set()
