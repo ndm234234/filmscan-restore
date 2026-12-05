@@ -48,6 +48,8 @@ class ScratchConfig:
     wide: bool = True               # wide soft-edged abrasions (5-20 px bands), see scratch_wide.py
     wide_threshold: float = 0.5     # abrasion probability threshold (BOPBTL on a 2x smaller copy)
     wide_min_length: int = 40       # minimum abrasion length, px on the working copy
+    trace: bool = True              # follow detected scratches past their ends (scratch_trace.py)
+    trace_lower: float = 1.2        # contrast to keep following, in grain units (lower = goes further)
 
 
 def _line_mask(g: np.ndarray, cfg: ScratchConfig, sign: float, axis: int) -> np.ndarray:
@@ -188,6 +190,9 @@ def detect_defects(rgb: np.ndarray, cfg: ScratchConfig, skin: np.ndarray | None 
     if cfg.wide and cfg.detect_bright:
         from .scratch_wide import wide_abrasion_mask
         mask |= wide_abrasion_mask(g, thr=cfg.wide_threshold, min_len=cfg.wide_min_length)
+    if cfg.trace:
+        from .scratch_trace import trace_scratches
+        mask |= trace_scratches(g, mask, lower=cfg.trace_lower)
     mask |= _dust_mask(g, cfg)
     if cfg.blobs:
         mask |= _blob_mask(g, cfg)
