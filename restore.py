@@ -170,7 +170,7 @@ def compensate_full(src: np.ndarray, max_size: int) -> np.ndarray:
     small = _small(src, k) if k > 1 else src
     protect, _ = face_masks(small, scale=max(1.0, max(small.shape[:2]) / WORK_SIZE))
     protect = protect | face_masks.ears
-    if protect.any():
+    if protect.shape != src.shape[:2]:   # even when empty: no faces found must not break the shapes
         protect = cv2.resize(protect, (src.shape[1], src.shape[0]), interpolation=cv2.INTER_NEAREST)
     out, _ = compensate_scratches(src, protect=protect)
     return out
