@@ -100,3 +100,13 @@ def test_protected_zone_untouched():
     assert np.abs(out - g)[150:260, 200:350].max() == 0
     outside = (t > 0) & (protect == 0)
     assert (g - out)[outside].mean() > 0.5 * (g - clean)[outside].mean()
+
+
+def test_full_scan_without_faces_keeps_shapes():
+    """A scan larger than the working size with no faces in it: the empty protection mask must
+    still be brought to scan size (007-009 failed with a shape mismatch)."""
+    from restore import compensate_full
+    g = grain(900, 1400)
+    src = np.repeat(g[..., None], 3, axis=2).astype(np.float32)
+    out = compensate_full(src, max_size=640)
+    assert out.shape == src.shape
