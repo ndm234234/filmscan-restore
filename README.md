@@ -57,6 +57,7 @@ upscaled back to the scan resolution (Lanczos) — no detail is invented.
 
 | # | Layer | Tool |
 |---|-------|------|
+| 0c | Scratch compensation at scan resolution, a software "wet scan": a scratch on the film base adds brightness on top of the picture without erasing it, so that added brightness is measured along the line and subtracted — the grain, skin and fabric under the scratch stay the real ones. Only thin straight bright lines are taken: not spots or catchlights, not fabric texture; eyes, nose, mouth and earlobes are left out. What it cannot fix (dust, emulsion damage) goes on to the mask | algorithm |
 | 0 | Dense faint stripes: the brightness offset of each stripe is subtracted, details are not redrawn | algorithm |
 | 1 | Defect mask at two scales (1280 for large, 2560 for fine defects): horizontal, vertical and oblique scratches (a line must be brighter than both sides, so object edges are not taken), a scratch-detection network confirmed by line thinness, dust; texture filter (brick, needles, lace, pinstripes) | algorithm + BOPBTL |
 | 1w | Wide soft-edged abrasions (~5–12 px bands on the 1280 copy): the scratch network on a 2× smaller copy, where they have the width it was trained on; parts thicker than an abrasion (a pocket square touching the band) are cut off | BOPBTL |
@@ -94,6 +95,7 @@ On CPUs with efficiency cores, one process with 8 threads is as fast as with 16,
 - `--saturation 0.7` — calmer colors (default 0.9)
 - `--skin-clean 0` — do not touch thin scratches on skin (default 0.5)
 - `--no-mouth-clean`, `--no-face-lines`, `--no-net2x`, `--second-pass 0` — disable individual layers
+- `--no-compensate` — do not subtract the brightness of thin scratches at scan resolution (they are then only inpainted)
 - `--no-wide`, `--no-trace`, `--no-vertical` — disable wide-abrasion detection, scratch tracing, vertical line search
 - `--second-pass 1` — one extra detection + inpainting round instead of up to 3 (faster)
 - `--faces` — CodeFormer face restoration (may make faces look younger / "drawn")
