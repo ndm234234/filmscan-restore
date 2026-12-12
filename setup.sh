@@ -23,4 +23,5 @@ dl https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/fac
 # Microsoft BOPBTL scratch detector: fetch only the needed file (~450 MB) from the 2 GB archive
 [ -s models/bopbtl_scratch_detection.pt ] || { "$VENV/bin/python" -I tools/rangezip.py https://github.com/microsoft/Bringing-Old-Photos-Back-to-Life/releases/download/v1.0/global_checkpoints.zip checkpoints/detection/FT_Epoch_latest.pt models/bopbtl_scratch_detection.pt; }
 dl https://huggingface.co/piddnad/DDColor-models/resolve/main/ddcolor_modelscope.pth
+dl https://huggingface.co/piddnad/DDColor-models/resolve/main/ddcolor_artistic.pth
 echo "Done. Run: ./restore.sh Job/In/024.jpg"

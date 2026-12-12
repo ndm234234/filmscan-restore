@@ -72,7 +72,7 @@ upscaled back to the scan resolution (Lanczos) — no detail is invented.
 | 3 | Denoise: 70 % on the background, 20 % on faces (stronger makes skin look like rubber) | SCUNet |
 | 4 | Optional (`--faces`): generative face restoration — off by default, changes features | CodeFormer |
 | 5 | Tone: auto levels, auto gamma for over/under-exposed frames, local contrast, clarity, gentle sharpening | algorithm |
-| 6 | Colorization (`--no-color` to skip): the network predicts only color; brightness and detail come from the B/W result | DDColor |
+| 6 | Colorization (`--no-color` to skip): the network predicts only color; brightness and detail come from the B/W result | DDColor (artistic + modelscope weights, averaged; near-white kept neutral) |
 
 ## Speed
 

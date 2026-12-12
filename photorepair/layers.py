@@ -327,14 +327,20 @@ def tone(rgb: np.ndarray, cfg: ToneConfig) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- 6. Color
-@lru_cache(maxsize=1)
-def _ddcolor():
+# Two DDColor weight sets, averaged. "modelscope" alone paints white fabric, lace and
+# birch bark pink; "artistic" keeps whites white but sometimes leaves skin greyish.
+# Their weighted mean keeps the best of both.
+DDCOLOR_WEIGHTS = (("ddcolor_artistic.pth", 0.8), ("ddcolor_modelscope.pth", 0.2))
+
+
+@lru_cache(maxsize=2)
+def _ddcolor(weights: str = "ddcolor_artistic.pth"):
     from .ddcolor import DDColor
 
     net = DDColor(encoder_name="convnext-l", decoder_name="MultiScaleColorDecoder",
                   input_size=[512, 512], num_output_channels=2, last_norm="Spectral",
                   do_normalize=False, num_queries=100, num_scales=3, dec_layers=9)
-    ck = torch.load(str(model_path("ddcolor_modelscope.pth")), map_location="cpu", weights_only=False)
+    ck = torch.load(str(model_path(weights)), map_location="cpu", weights_only=False)
     net.load_state_dict(ck.get("params", ck), strict=False)
     net.eval()
     return net.to(device())
@@ -350,9 +356,15 @@ def colorize(rgb: np.ndarray, saturation: float = 1.0, chroma_limit: float = 28.
     small = cv2.resize(img, (512, 512), interpolation=cv2.INTER_AREA)
     Ls = cv2.cvtColor(small, cv2.COLOR_RGB2Lab)[..., :1]
     gray = cv2.cvtColor(np.concatenate([Ls, np.zeros_like(Ls), np.zeros_like(Ls)], -1), cv2.COLOR_Lab2RGB)
+    ab = 0.0
     with torch.inference_mode():
-        ab = _ddcolor()(to_tensor(gray))[0].float().cpu().numpy().transpose(1, 2, 0)
+        for weights, k in DDCOLOR_WEIGHTS:
+            ab = ab + k * _ddcolor(weights)(to_tensor(gray))[0].float().cpu().numpy().transpose(1, 2, 0)
     ab = cv2.resize(ab, (w, h), interpolation=cv2.INTER_CUBIC) * saturation
+    # near-white stays near-white: a bright surface in a B&W photo is far more often
+    # white cloth, lace, bark or sky than a pastel colour, so chroma fades out above L≈72
+    t = np.clip((L - 72.0) / (95.0 - 72.0), 0, 1)
+    ab = ab * (1 - 0.75 * t * t * (3 - 2 * t))
     # soft saturation limit: muted colors are unchanged, "loud" ones
     # (sunburnt skin, garish hues) are gently toned down
     c = np.hypot(ab[..., 0], ab[..., 1])[..., None]
