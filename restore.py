@@ -7,6 +7,8 @@ Examples:
     python restore.py Job/In/024.jpg --denoise 0.5
 
 Layers (in order):
+    0c. scratch compensation at scan resolution: the brightness thin scratches add is subtracted,
+        the picture under them is kept (a software "wet scan")  -> steps/<name>/0c_compensate.png
     0. faint stripe removal (subtraction)   -> steps/<name>/0_destripe.png
     1. defect mask (scratches, dust)        -> steps/<name>/1_mask.png
     2. defect inpainting (LaMa)             -> steps/<name>/2_inpaint.png
@@ -44,6 +46,7 @@ from photorepair.rounds import new_fraction, round_mask
 from photorepair.layers import FaceConfig, colorize, face_masks, keep_earrings, ToneConfig, denoise, inpaint, restore_faces, tone
 from photorepair.scratches import ScratchConfig, destripe, detect_defects, overlay, speck_mask, suppress_thin_bright
 from photorepair import progress as P
+from photorepair.compensate import compensate_scratches
 from photorepair import scratch_extra as SX
 
 
@@ -57,6 +60,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     g.add_argument("--destripe", type=float, default=ScratchConfig.destripe_threshold,
                    help="faint stripe removal threshold, lower = stronger, 0 = off (default: %(default)s)")
     g.add_argument("--destripe-passes", type=int, default=2, help="number of stripe removal passes")
+    g.add_argument("--no-compensate", action="store_true",
+                   help="do not subtract the brightness of thin scratches at scan resolution (they are then only inpainted)")
     g.add_argument("--dark-scratches", action="store_true", help="also detect dark scratches")
     g.add_argument("--blobs", action="store_true",
                    help="remove large white spots (emulsion damage). For indoor shots; outdoors it confuses them with gaps in foliage")
@@ -156,6 +161,21 @@ def _small(img: np.ndarray, scale: float) -> np.ndarray:
     return cv2.resize(img, (round(w / scale), round(h / scale)), interpolation=cv2.INTER_AREA)
 
 
+def compensate_full(src: np.ndarray, max_size: int) -> np.ndarray:
+    """Scratch compensation on the full-resolution scan, with eyes, nose, mouth and earlobes left out.
+
+    Faces are found on a working-size copy (as everywhere else); the protected zones are scaled up."""
+    side = max(src.shape[:2])
+    k = side / max_size if max_size and side > max_size else 1.0
+    small = _small(src, k) if k > 1 else src
+    protect, _ = face_masks(small, scale=max(1.0, max(small.shape[:2]) / WORK_SIZE))
+    protect = protect | face_masks.ears
+    if protect.any():
+        protect = cv2.resize(protect, (src.shape[1], src.shape[0]), interpolation=cv2.INTER_NEAREST)
+    out, _ = compensate_scratches(src, protect=protect)
+    return out
+
+
 def destripe_scaled(img: np.ndarray, cfg: ScratchConfig, scale: float, passes: int) -> np.ndarray:
     """Stripe removal: on a large scan the correction is computed on a ~WORK_SIZE px copy
     (where the detector is tuned and grain does not interfere) and upscaled to full size."""
@@ -216,6 +236,9 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
     print(f"{rel / path.name}: {src.shape[1]}x{src.shape[0]}, {'B&W' if gray else 'color'}")
     print(f"  device: {device_info()}")
     orig_side = max(src.shape[:2])          # the result is saved at the original scan resolution
+    if not args.no_compensate:
+        P.detail(f"{orig_w}x{orig_h} · subtracting the brightness of thin scratches (scan resolution)")
+        src = compensate_full(src, args.max_size)
     if args.max_size and max(src.shape[:2]) > args.max_size:
         k = max(src.shape[:2]) / args.max_size
         src = _small(src, k)
@@ -228,6 +251,8 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
         name += "_crop"
         print(f"  fragment {src.shape[1]}x{src.shape[0]}")
     img = src
+    if not args.no_compensate:
+        step("0c. scratch compensation", "0c_compensate.png", img, gray)
 
     # all settings are tuned for ~1280 px; for large scans the scale is recomputed
     scale = max(1.0, full_side / WORK_SIZE)
