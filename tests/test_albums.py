@@ -18,21 +18,21 @@ def _read(path):
 
 
 def test_paths(tmp_path):
-    rel = Path("1985 Свадьба")
-    assert restored_path(tmp_path, rel, "080") == tmp_path / "1985 Свадьба" / "Restored" / "BW" / "080.png"
+    rel = Path("1985 Wedding")
+    assert restored_path(tmp_path, rel, "080") == tmp_path / "1985 Wedding" / "Restored" / "BW" / "080.png"
     assert restored_path(tmp_path, rel, "080", True).parent.name == "Color"
     assert album_dir(tmp_path, Path()) == tmp_path / "No album"
 
 
 def test_previews_split_and_downscale(tmp_path):
-    rel = Path("1985 Свадьба")
+    rel = Path("1985 Wedding")
     _png(restored_path(tmp_path, rel, "080"), np.full((5000, 3000), 30000, np.uint16))
     _png(restored_path(tmp_path, rel, "080", True), np.full((500, 300, 3), (10, 120, 200), np.uint8))
     _png(restored_path(tmp_path, Path(), "001"), np.zeros((100, 100), np.uint8))
 
     assert update_previews(tmp_path) == (3, 0)
 
-    view = tmp_path / "1985 Свадьба" / "Preview"
+    view = tmp_path / "1985 Wedding" / "Preview"
     bw = _read(view / "BW" / "080.jpg")
     assert bw.ndim == 2 and bw.shape == (3840, 2304)
     assert abs(int(bw.mean()) - 30000 // 257) <= 2
@@ -51,12 +51,12 @@ def test_only_changed_photos_are_rebuilt(tmp_path):
 
 
 def test_prefix_and_broken_file(tmp_path):
-    rel = Path("1985 Свадьба")
+    rel = Path("1985 Wedding")
     _png(restored_path(tmp_path, rel, "080"), np.zeros((50, 50), np.uint8))
     restored_path(tmp_path, rel, "081").write_bytes(b"not a png")
     logs = []
     assert update_previews(tmp_path, prefix=True, log=logs.append) == (1, 1)
-    assert (tmp_path / "1985 Свадьба" / "Preview" / "BW" / "1985 Свадьба-080.jpg").exists()
+    assert (tmp_path / "1985 Wedding" / "Preview" / "BW" / "1985 Wedding-080.jpg").exists()
     assert len(logs) == 1
 
 
@@ -65,8 +65,8 @@ def test_scan_copied_once(tmp_path):
     scan.parent.mkdir()
     scan.write_bytes(b"scan")
     root = tmp_path / "Albums"
-    dst = copy_scan(scan, root, Path("1985 Свадьба"))
-    assert dst == root / "1985 Свадьба" / "Scans" / "080.tif" and dst.read_bytes() == b"scan"
+    dst = copy_scan(scan, root, Path("1985 Wedding"))
+    assert dst == root / "1985 Wedding" / "Scans" / "080.tif" and dst.read_bytes() == b"scan"
     t = dst.stat().st_mtime_ns
-    copy_scan(scan, root, Path("1985 Свадьба"))
+    copy_scan(scan, root, Path("1985 Wedding"))
     assert dst.stat().st_mtime_ns == t
