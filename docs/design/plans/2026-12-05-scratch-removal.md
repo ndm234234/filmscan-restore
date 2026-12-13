@@ -1,6 +1,10 @@
 # Scratch Removal ("no scratches left") Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Status: completed** (merged into `main`, released in v1.0.0). Kept as a record of how the
+> scratch layers were built; do not execute it again. Deviations from this plan: the long-line
+> texture exception was dropped (see commit "Test scratches across texture; drop the planned
+> long-line exception"), and `tools/scratch_eval.py` / `tools/eval_crops.txt` never became part
+> of the repository: real-photo checks are done with `--crop` runs, see AGENTS.md, "Verifying a change".
 
 **Goal:** Remove the scratches the pipeline leaves today (wide abrasions, scratches found only in pieces, scratches across texture, vertical ones) fully automatically, without painting over real detail or touching facial features.
 
@@ -8,7 +12,7 @@
 
 **Tech Stack:** Python 3.12, NumPy, OpenCV, existing PyTorch models; pytest (dev only) with synthetic images.
 
-**Spec:** `docs/superpowers/specs/2026-12-05-scratch-removal-design.md`
+**Spec:** `docs/design/specs/2026-12-05-scratch-removal-design.md`
 
 ## Global Constraints
 
