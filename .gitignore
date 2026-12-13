@@ -1,6 +1,7 @@
 # Working files: scans and results are private and never committed
 Job/In/*
 Job/Out/*
+Job/Albums/
 !Job/In/.gitkeep
 !Job/Out/.gitkeep
 

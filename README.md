@@ -31,17 +31,30 @@ Put scans into `Job/In/` (subfolders are fine) and run:
     ./restore.sh --force                      # redo photos that are already done
     ./restore.sh --help                       # all options
 
-The output mirrors the input folder structure:
+A subfolder of `Job/In/` is an album. Finished photos go to `Job/Albums/`, one folder per
+album, the same layout inside every album:
 
-    Job/In/Wedding/080.jpg  ->  Job/Out/Restored/Wedding/080.png        B/W, 16-bit, at scan resolution
-                                Job/Out/Restored/Wedding/080_color.png  colorized version
-                                Job/Out/Wedding/080_compare.jpg         before / after
-                                Job/Out/steps/Wedding/080/              intermediate layers (1_mask.png = detected defects)
-                                Job/Out/logs/Wedding/080.txt            processing log
+    Job/Albums/Wedding/
+        Preview/BW/080.jpg      light JPEG, long side at most 3840 px (4K): for viewing
+        Preview/Color/080.jpg
+        Restored/BW/080.png     B/W, 16-bit, at scan resolution: for printing
+        Restored/Color/080.png  colorized version
+        Scans/080.jpg           copy of the original scan
 
-`Job/Out/Restored/` contains only the finished photos. When a folder is processed, photos
-that already have a result are skipped, so you can keep adding scans to `Job/In/` and run
-again. A file given explicitly is always processed. Hidden folders are ignored.
+Scans lying directly in `Job/In/` go to the album `No album`. Working files stay in `Job/Out/`:
+
+    Job/Out/Wedding/080_compare.jpg         before / after
+    Job/Out/steps/Wedding/080/              intermediate layers (1_mask.png = detected defects)
+    Job/Out/logs/Wedding/080.txt            processing log
+
+`--albums DIR` puts the albums elsewhere (e.g. straight into your photo archive),
+`--preview-prefix` starts preview file names with the album name (`Wedding-080.jpg`).
+Previews are made only for new or redone photos; to rebuild them without processing anything:
+`~/.venvs/photorepair/bin/python -m photorepair.albums [Job/Albums]`. A `--crop` test fragment
+is not a photo: it is saved to `Job/Out/` only.
+
+When a folder is processed, photos that already have a result are skipped, so you can keep
+adding scans to `Job/In/` and run again. A file given explicitly is always processed. Hidden folders are ignored.
 
 Per-photo options: put `<name>.args` next to the scan, e.g. `Job/In/080.args` containing
 `--blobs --dark-blobs`.
