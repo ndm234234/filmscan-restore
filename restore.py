@@ -14,7 +14,7 @@ Layers (in order):
     2. defect inpainting (LaMa)             -> steps/<name>/2_inpaint.png
     3. denoising (SCUNet)                   -> steps/<name>/3_denoise.png
     4. face restoration (CodeFormer, only with --faces) -> steps/<name>/4_faces.png
-    5. tones (levels + clarity + sharpening) -> Restored/<name>.png (at scan resolution)
+    5. tones (levels + clarity + sharpening) -> Job/Albums/<album>/Restored/BW/<name>.png (scan resolution)
     6. add back some of the real film grain (texture instead of a "plastic" look)
 """
 from __future__ import annotations
@@ -45,6 +45,7 @@ from photorepair.common import IMAGE_EXTS, device_info, load_image, save_image, 
 from photorepair.rounds import new_fraction, round_mask
 from photorepair.layers import FaceConfig, colorize, face_masks, keep_earrings, ToneConfig, denoise, inpaint, restore_faces, tone
 from photorepair.scratches import ScratchConfig, destripe, detect_defects, overlay, speck_mask, suppress_thin_bright
+from photorepair import albums as A
 from photorepair import progress as P
 from photorepair.compensate import compensate_scratches
 from photorepair import scratch_extra as SX
@@ -114,13 +115,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--color", action=argparse.BooleanOptionalAction, default=True,
                    help="also save a colorized version with DDColor (default: yes; --no-color for B&W only)")
     p.add_argument("--recolor", action="store_true",
-                   help="only recolor existing Restored/<name>.png files (no reprocessing)")
+                   help="only recolor already restored B/W photos (no reprocessing)")
     p.add_argument("--saturation", type=float, default=0.9, help="colorization saturation (default: %(default)s)")
     p.add_argument("--crop", type=str, default="",
                    help="process only the x,y,w,h fragment (fractions 0..1), for quickly testing settings")
     p.add_argument("--force", action="store_true",
                    help="reprocess already processed photos too (by default only new ones in a folder are processed)")
     p.add_argument("--no-steps", action="store_true", help="do not save intermediate layers")
+    p.add_argument("--albums", type=Path, default=Path("Job/Albums"),
+                   help="where the finished photos go, one folder per album with "
+                        "Preview / Restored / Scans inside (default: %(default)s)")
+    p.add_argument("--preview-prefix", action="store_true",
+                   help="start preview file names with the album name (1985 Wedding-080.jpg)")
     p.add_argument("--verbose", action="store_true",
                    help="detailed line-by-line output instead of the progress screen (one photo at a time)")
     p.add_argument("--jobs", type=int, default=0,
@@ -376,19 +382,24 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
     if grain is not None and args.grain > 0:
         img = np.clip(img + args.grain * grain, 0, 1)
 
-    # final images go to <out>/Restored/, at the original scan resolution
+    # final images go to the album (Restored/BW, /Color), at the original scan resolution;
+    # a --crop fragment is a test, not a photo: it stays in the output folder
     k = orig_side / full_side
     out = img
     if k > 1.01:
         h, w = img.shape[:2]
         out = np.clip(cv2.resize(img, (round(w * k), round(h * k)), interpolation=cv2.INTER_LANCZOS4), 0, 1)
-    rest = args.output / "Restored" / rel
+    if args.crop:
+        bw_path, color_path = args.output / rel / f"{name}.png", args.output / rel / f"{name}_color.png"
+    else:
+        bw_path = A.restored_path(args.albums, rel, name)
+        color_path = A.restored_path(args.albums, rel, name, color=True)
     P.detail(f"upscaling to {out.shape[1]}x{out.shape[0]} and writing 16-bit PNG")
-    save_image(rest / f"{name}.png", out, gray, bits=16)
+    save_image(bw_path, out, gray, bits=16)
     if args.color:
         P.stage(8)
         P.detail("neural network infers color, brightness and detail from the B&W version")
-        save_image(rest / f"{name}_color.png", colorize(out, args.saturation), False)
+        save_image(color_path, colorize(out, args.saturation), False)
         print(f"  color (DDColor)               {time.time() - t0:6.1f} s")
     if args.retouch:
         ret, n = restore_faces(img.astype(np.float32), FaceConfig(fidelity=args.retouch_fidelity, blend=1.0))
@@ -397,18 +408,20 @@ def process(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
             save_image(args.output / rel / f"{name}_retouch_color.jpg", colorize(ret, args.saturation), False)
         print(f"  face retouch ({n})            {time.time() - t0:6.1f} s")
     save_image(args.output / rel / f"{name}_compare.jpg", side_by_side(src, img), gray)
-    print(f"  done: {rest / (name + '.png')}  ({time.time() - t0:.1f} s)")
+    if not args.crop:
+        A.copy_scan(path, args.albums, rel)
+    print(f"  done: {bw_path}  ({time.time() - t0:.1f} s)")
 
 
 def recolor(path: Path, args: argparse.Namespace, rel: Path = Path()) -> None:
-    rest = args.output / "Restored" / rel
-    src = rest / f"{path.stem}.png"
+    src = A.restored_path(args.albums, rel, path.stem)
     if not src.exists():
         print(f"  missing {src}: process the photo first")
         return
     img, _ = load_image(src)
-    save_image(rest / f"{path.stem}_color.png", colorize(img, args.saturation), False)
-    print(f"  recolored: Restored/{path.stem}_color.png")
+    dst = A.restored_path(args.albums, rel, path.stem, color=True)
+    save_image(dst, colorize(img, args.saturation), False)
+    print(f"  recolored: {dst}")
 
 
 def _run_one(f: Path, rel: Path, fargs: argparse.Namespace, threads: int, quiet: bool,
@@ -606,6 +619,25 @@ def _auto_jobs() -> int:
 
 def main() -> None:
     args = parse_args()
+    _main(args)
+    if not args.crop:
+        # light previews (Preview) for everything finished, including photos done by earlier runs
+        made, failed = A.update_previews(args.albums, prefix=args.preview_prefix)
+        if made or failed:
+            print(f"previews: {made} updated" + (f", {failed} failed" if failed else "") + f" -> {args.albums}")
+
+
+def _album_rel(f: Path, input: Path) -> Path:
+    """The scan's album: its subfolder in the input folder. A single file given from inside Job/In
+    (./restore.sh Job/In/Wedding/080.jpg) keeps its album too."""
+    base = input if input.is_dir() else Path("Job/In")
+    try:
+        return f.parent.resolve().relative_to(base.resolve())
+    except ValueError:
+        return Path()
+
+
+def _main(args: argparse.Namespace) -> None:
     files = collect(args.input)
     if not files:
         sys.exit("No images to process")
@@ -613,10 +645,11 @@ def main() -> None:
     todo = []
     for f in files:
         # for a folder, only new photos; a single file is always processed
-        rel = f.parent.relative_to(args.input) if args.input.is_dir() else Path()
-        done = args.output / "Restored" / rel / f"{f.stem}.png"
+        rel = _album_rel(f, args.input)
+        done = A.restored_path(args.albums, rel, f.stem)
         if args.input.is_dir() and done.exists() and not (args.force or args.recolor or args.crop):
             print(f"{rel / f.name}: already done, skipping (use --force to redo)")
+            A.copy_scan(f, args.albums, rel)     # photos finished before the album layout get their scan too
             continue
         # per-photo settings: a <name>.args file next to it (e.g. "--blobs")
         fargs = args
