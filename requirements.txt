@@ -1,7 +1,10 @@
-torch
-spandrel
-spandrel_extra_arches
-opencv-python-headless
-numpy
-pillow
-rich
+# Pinned versions that are known to work together. setup.sh installs torch and torchvision
+# from the CPU-only or the CUDA index with these same versions.
+torch==2.15.0
+torchvision==0.29.2
+spandrel==0.4.2
+spandrel_extra_arches==0.2.0
+opencv-python-headless==5.1.0.95
+numpy==2.5.4
+pillow==13.0.0
+rich==15.0.0

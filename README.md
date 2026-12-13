@@ -12,13 +12,30 @@ A regular CPU is enough; an NVIDIA GPU is used automatically if there is one (se
 
 ## Install (once)
 
-Requires Linux/macOS with [uv](https://github.com/astral-sh/uv) and `curl`.
+Tested on Ubuntu (x86_64); other Linux distributions should work the same way.
+You need `git` and `curl`; everything else is installed by the setup script.
 
-    ./setup.sh
+    sudo apt install git curl          # if they are not there yet
+    git clone https://github.com/ndm234234/filmscan-restore.git
+    cd filmscan-restore
+    ./setup.sh                         # or ./setup.sh --gpu with an NVIDIA card
 
-This creates a virtual environment (`~/.venvs/photorepair`), installs PyTorch and the
-dependencies, and downloads the model weights (~1.9 GB) into `models/`.
-With an NVIDIA card, run `./setup.sh --gpu` instead (installs PyTorch with CUDA).
+`./setup.sh`:
+
+- installs [uv](https://github.com/astral-sh/uv) into `~/.local/bin` if it is missing,
+  and through it Python 3.12 (no system Python or `sudo` needed);
+- creates a virtual environment in `~/.venvs/photorepair` (override with `VENV=/path`) and
+  installs PyTorch and the other dependencies at the pinned versions from `requirements.txt`;
+- downloads the model weights (~2.8 GB) into `models/` and checks each file's SHA-256.
+
+It is safe to run again: finished downloads are kept, an interrupted one is restarted.
+`--gpu` installs PyTorch with CUDA (see [GPU.md](GPU.md)); `--skip-models` sets up the
+environment only.
+
+Requirements: ~6 GB of free disk (models + PyTorch), 8 GB of RAM or more
+(about 6 GB per photo processed in parallel), any x86_64 CPU.
+
+To update later: `git pull && ./setup.sh`.
 
 ## Usage
 
@@ -160,3 +177,5 @@ on the same input on CPU and GPU and prints the difference and the speed-up.
 
 The tests use synthetic images (grain, scratches, abrasions, textures, tree trunks); they pin
 what each detector must find and what it must leave alone. Real photos are the final check.
+The tests do not need the model weights; GitHub Actions runs them on every push
+(`.github/workflows/tests.yml`).

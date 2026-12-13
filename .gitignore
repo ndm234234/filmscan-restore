@@ -5,15 +5,18 @@ Job/Albums/
 !Job/In/.gitkeep
 !Job/Out/.gitkeep
 
-# Model weights (~1.9 GB) are downloaded by ./setup.sh
+# Model weights (~2.8 GB) are downloaded by ./setup.sh
 models/*
 !models/.gitkeep
+*.part
 
 # Python
 __pycache__/
 *.py[cod]
 .venv/
+.pytest_cache/
 venv/
+.pytest_cache/
 
 # Editors and OS
 .vscode/
@@ -21,3 +24,7 @@ venv/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Local agent tooling
+.superpowers/
+.claude/

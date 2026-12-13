@@ -1,0 +1,18 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install environment (no model weights; the tests do not need them)
+        run: VENV="$HOME/venv" ./setup.sh --skip-models
+      - name: Run tests
+        run: |
+          VIRTUAL_ENV="$HOME/venv" ~/.local/bin/uv pip install -q -r requirements-dev.txt
+          "$HOME/venv/bin/python" -m pytest -q

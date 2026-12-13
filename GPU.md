@@ -25,8 +25,8 @@ in `photorepair/layers.py` and `photorepair/scratch_net.py` moves its model ther
 - Linux x86_64 with an NVIDIA card and its driver installed: `nvidia-smi` lists the card.
 - 8 GB of video memory or more is recommended (not measured yet; the largest tiles are
   1280×1280 px for LaMa and the scratch detector).
-- `git`, `curl`, [uv](https://github.com/astral-sh/uv).
-- About 6 GB of disk: ~1.9 GB of model weights plus PyTorch with CUDA.
+- `git` and `curl` (`sudo apt install git curl`). `./setup.sh` installs [uv](https://github.com/astral-sh/uv) and Python 3.12 itself if they are missing.
+- About 6 GB of disk: ~2.8 GB of model weights plus PyTorch with CUDA.
 - A few of your own scans (`.jpg`, `.tif`, `.png`): the repository contains no sample photos.
 
 ## Step 1. Check the driver
@@ -54,7 +54,7 @@ installs PyTorch with CUDA from PyPI, and downloads the models into `models/`.
 Expected line near the end:
 
 ```
-CUDA available: True - <your card name>
+PyTorch 2.x.x - CUDA available: True - <your card name>
 ```
 
 If it says `CUDA available: False`, see [Troubleshooting](#troubleshooting).
