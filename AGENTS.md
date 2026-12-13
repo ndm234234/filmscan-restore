@@ -62,7 +62,7 @@ takes ~6–9 minutes, so test on `--crop` fragments, not whole scans.
 | `photorepair/ddcolor/` | vendored DDColor (Apache-2.0); avoid editing |
 | `tests/` | pytest on synthetic images; `tests/synth.py` draws grain, scratches, arcs, textures |
 | `tools/gpu_check.py` | CPU vs GPU comparison of every network; `tools/rangezip.py` used by setup |
-| `docs/superpowers/` | design and plan of the scratch-removal work (history, background) |
+| `docs/design/` | design and plan of the scratch-removal work: why the layers are built this way (history; completed) |
 | `models/` | weights, downloaded by `setup.sh`, never committed |
 | `Job/` | the owner's private scans and results, never committed |
 

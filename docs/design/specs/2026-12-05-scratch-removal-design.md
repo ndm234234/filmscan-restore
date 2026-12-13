@@ -1,6 +1,6 @@
 # Scratch removal: no scratches left — design
 
-Date: 2026-12-05. Status: draft, awaiting approval.
+Date: 2026-12-05. Status: implemented (merged into `main`, released in v1.0.0).
 
 ## Intent
 
