@@ -9,9 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: Install environment (no model weights; the tests do not need them)
-        run: VENV="$HOME/venv" ./setup.sh --skip-models
+      - uses: actions/checkout@v5
+      # The tests need two models (scratch and face detectors, ~450 MB); keep them between runs
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: test-models-${{ hashFiles('setup.sh') }}
+      - name: Install environment and the models the tests need
+        run: VENV="$HOME/venv" ./setup.sh --test-models
       - name: Run tests
         run: |
           VIRTUAL_ENV="$HOME/venv" ~/.local/bin/uv pip install -q -r requirements-dev.txt

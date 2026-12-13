@@ -30,7 +30,7 @@ You need `git` and `curl`; everything else is installed by the setup script.
 
 It is safe to run again: finished downloads are kept, an interrupted one is restarted.
 `--gpu` installs PyTorch with CUDA (see [GPU.md](GPU.md)); `--skip-models` sets up the
-environment only.
+environment only, `--test-models` downloads only what the tests need.
 
 Requirements: ~6 GB of free disk (models + PyTorch), 8 GB of RAM or more
 (about 6 GB per photo processed in parallel), any x86_64 CPU.
@@ -177,5 +177,6 @@ on the same input on CPU and GPU and prints the difference and the speed-up.
 
 The tests use synthetic images (grain, scratches, abrasions, textures, tree trunks); they pin
 what each detector must find and what it must leave alone. Real photos are the final check.
-The tests do not need the model weights; GitHub Actions runs them on every push
+The tests need two of the models (`./setup.sh --test-models` fetches only those);
+GitHub Actions runs them on every push
 (`.github/workflows/tests.yml`).

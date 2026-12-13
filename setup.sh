@@ -4,6 +4,7 @@
 #   ./setup.sh                 CPU-only PyTorch (smaller download)
 #   ./setup.sh --gpu           PyTorch with CUDA, for an NVIDIA card (needs a recent NVIDIA driver)
 #   ./setup.sh --skip-models   install the environment only, do not download the weights
+#   ./setup.sh --test-models   only the two models the tests need (scratch and face detectors)
 #
 # Safe to run again: finished downloads are kept, interrupted ones are restarted,
 # and every model file is checked against its SHA-256.
@@ -17,7 +18,8 @@ for arg in "$@"; do
     case "$arg" in
         --gpu) GPU=1 ;;
         --skip-models) MODELS=0 ;;
-        -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --test-models) MODELS=test ;;
+        -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg (see ./setup.sh --help)" >&2; exit 2 ;;
     esac
 done
@@ -74,6 +76,10 @@ verify() {  # verify FILE SHA256: 0 if the file exists and matches
 fetch() {
     local name="$1" sum="$2"; shift 2
     local dst="models/$name"
+    case "$MODELS:$name" in
+        test:bopbtl_scratch_detection.pt|test:face_detection_yunet_*|1:*) ;;
+        *) return ;;
+    esac
     if verify "$dst" "$sum"; then echo "  ok  $name"; return; fi
     echo "  get $name"
     rm -f "$dst" "$dst.part"
