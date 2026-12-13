@@ -66,7 +66,7 @@ fi
 mkdir -p models
 
 verify() {  # verify FILE SHA256: 0 if the file exists and matches
-    [ -s "$1" ] && echo "$2  $1" | sha256sum --quiet -c - 2>/dev/null
+    [ -s "$1" ] && echo "$2  $1" | sha256sum --quiet -c - >/dev/null 2>&1
 }
 
 # fetch NAME SHA256 COMMAND...: run COMMAND with the target path appended, into a temp file,
