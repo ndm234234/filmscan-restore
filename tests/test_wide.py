@@ -6,8 +6,8 @@ Sizes are those measured on the ~1280 px working copy of 041: an abrasion is ~7 
 
 The detector is the BOPBTL network on a 2x smaller copy. On these smooth synthetic bands it
 answers only for faint ones (contrast <= ~0.08); the real abrasions of 041 (0.15-0.3) are traced
-in full. So the positive cases below are faint bands, and the real check is the crop evaluation
-(tools/scratch_eval.py); the negative cases are the contract that matters most here."""
+in full. So the positive cases below are faint bands, and the real check is a --crop run on
+real scans (see AGENTS.md, "Verifying a change"); the negative cases are the contract that matters most here."""
 import time
 
 import cv2

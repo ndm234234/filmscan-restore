@@ -170,6 +170,11 @@ Results on GPU and CPU may differ slightly (floating-point rounding).
 To check a new machine: `~/.venvs/photorepair/bin/python tools/gpu_check.py` runs every network
 on the same input on CPU and GPU and prints the difference and the speed-up.
 
+## Development
+
+Working on the code (by hand or with an AI coding agent): read [AGENTS.md](AGENTS.md) first.
+It lists the priorities, layout, conventions and how to verify a change.
+
 ## Tests
 
     VIRTUAL_ENV=~/.venvs/photorepair uv pip install -r requirements-dev.txt
